@@ -1,2 +1,3 @@
 build*/
 tools/corpus/corpus/
+__pycache__/
