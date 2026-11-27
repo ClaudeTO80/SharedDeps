@@ -38,7 +38,9 @@ endfunction()
 
 # --- Library ----------------------------------------------------------------
 
-add_library(pedep src/pe_image.cpp)
+add_library(pedep
+    src/pe_image.cpp
+    src/resolver.cpp)
 add_library(pedep::pedep ALIAS pedep)
 
 target_include_directories(pedep
@@ -57,14 +59,24 @@ pedep_configure_target(pedep)
 if(PEDEP_BUILD_TESTS)
     enable_testing()
 
-    add_executable(pedep_tests
+    # Each test executable links the library and reuses the same warning and
+    # sanitizer policy, so a regression in one area cannot hide in another.
+    add_executable(pedep_parse_tests
         tests/unit/test_pe_parse.cpp
         tests/support/pe_builder.cpp)
-    target_include_directories(pedep_tests PRIVATE tests/support)
-    target_link_libraries(pedep_tests PRIVATE pedep::pedep)
-    pedep_configure_target(pedep_tests)
+    target_include_directories(pedep_parse_tests PRIVATE tests/support)
+    target_link_libraries(pedep_parse_tests PRIVATE pedep::pedep)
+    pedep_configure_target(pedep_parse_tests)
 
-    add_test(NAME pe_parse COMMAND pedep_tests)
+    add_executable(pedep_resolver_tests
+        tests/unit/test_resolver.cpp
+        tests/support/pe_builder.cpp)
+    target_include_directories(pedep_resolver_tests PRIVATE tests/support)
+    target_link_libraries(pedep_resolver_tests PRIVATE pedep::pedep)
+    pedep_configure_target(pedep_resolver_tests)
+
+    add_test(NAME pe_parse COMMAND pedep_parse_tests)
+    add_test(NAME resolver COMMAND pedep_resolver_tests)
 endif()
 
 # --- Installation and find_package support ---------------------------------

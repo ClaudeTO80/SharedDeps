@@ -4,8 +4,10 @@ Static dependency analysis for Windows PE images (PE32 and PE32+).
 A C++23 library, with a self-contained test suite.
 
 **Status: early.** The PE parser handles imports, delay-load imports and
-exports, including forwarders. The dependency resolver (search order, API
-Sets, SxS) and the WebUI frontend are not written yet.
+exports, including forwarders. The resolver builds the dependency graph
+with the safe DLL search order, KnownDLLs, forwarders, API Set
+classification and architecture checks. Not yet written: SxS manifests,
+API Set schema redirection, and the WebUI frontend.
 
 ## Design goals
 
@@ -48,8 +50,10 @@ target_link_libraries(app PRIVATE pedep::pedep)
 | Clang 18.1 | Linux x86_64 | Debug, `-Werror` (no sanitizers) | pass |
 | GCC 13.3 | Linux x86_64 | Release, installed, external consumer via `find_package` | pass |
 
-Mutation check: a deliberately wrong ordinal flag in a scratch copy of the
-parser makes the suite fail, so the tests do detect parser errors.
+Mutation checks, run in scratch copies: a wrong ordinal flag in the parser,
+and a swapped application/System32 search order in the resolver. Both make
+the suite fail. The second check found a missing test case (same DLL in two
+directories), which has now been added.
 
 ## Known gaps
 
@@ -65,5 +69,9 @@ parser makes the suite fail, so the tests do detect parser errors.
   The first MSVC run is still open.
 - **Delay-load descriptors** with the legacy VA-based attribute (bit 0 clear)
   are reported as `Malformed`, not converted using the image base.
+- **Resolver simplifications.** KnownDLLs are accepted only if the file
+  exists in the system directory. The loader maps them from the KnownDLLs
+  object directory, which is not modelled. The current directory is never
+  searched (SafeDLLSearchMode). API Set names are classified, not resolved.
 - **Section raw data** that is shorter than the virtual size is treated as
   truncation, not zero-filled as the loader would do.
