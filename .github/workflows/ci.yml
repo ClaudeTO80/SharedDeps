@@ -1,0 +1,65 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: linux ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gcc-13 sanitizers
+            cc: gcc-13
+            cxx: g++-13
+            sanitize: ON
+            stdlib: ""
+          - name: clang-18 libc++
+            cc: clang-18
+            cxx: clang++-18
+            sanitize: OFF
+            stdlib: "-stdlib=libc++"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install libc++ (clang job only)
+        if: matrix.stdlib != ''
+        run: sudo apt-get update && sudo apt-get install -y libc++-18-dev libc++abi-18-dev
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER=${{ matrix.cc }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DPEDEP_SANITIZE=${{ matrix.sanitize }}
+          -DPEDEP_WARNINGS_AS_ERRORS=ON
+          -DCMAKE_CXX_FLAGS="${{ matrix.stdlib }}"
+          -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.stdlib }}"
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --timeout 300
+
+  windows:
+    name: windows msvc
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DPEDEP_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build build --config Debug
+
+      - name: Test
+        run: ctest --test-dir build -C Debug --output-on-failure --timeout 300
