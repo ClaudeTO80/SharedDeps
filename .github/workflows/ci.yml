@@ -49,9 +49,61 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure --timeout 300
 
+  package:
+    name: install and find_package consumer (linux gcc-13)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install library into a prefix
+        run: |
+          cmake -S . -B build-rel -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_CXX_COMPILER=g++-13 -DPEDEP_BUILD_TESTS=OFF
+          cmake --build build-rel
+          cmake --install build-rel --prefix "$RUNNER_TEMP/pedep-prefix"
+
+      - name: Build and run the consumer through find_package
+        run: |
+          cmake -S tests/consumer -B build-consumer -G Ninja \
+              -DCMAKE_CXX_COMPILER=g++-13 \
+              -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/pedep-prefix"
+          cmake --build build-consumer
+          ./build-consumer/pedep_consumer
+
+  mingw:
+    name: mingw cross-build, tests under wine
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 and Wine
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64 wine64 ninja-build
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64-x86_64.cmake \
+              -DCMAKE_BUILD_TYPE=Release -DPEDEP_WARNINGS_AS_ERRORS=ON
+          cmake --build build
+
+      - name: Run tests under Wine
+        # Wine refuses to run as root on this host image (it aborts), so run as the
+        # unprivileged runner user, which is the default on GitHub-hosted runners.
+        env:
+          WINEDEBUG: -all
+          WINEPREFIX: ${{ runner.temp }}/wineprefix
+        run: |
+          cd build
+          for t in pedep_parse_tests pedep_resolver_tests; do
+            timeout 900 wine ./$t.exe
+          done
+
   windows:
     name: windows msvc
     runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
@@ -63,3 +115,10 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build -C Debug --output-on-failure --timeout 300
+
+      - name: Install and consume through find_package
+        run: |
+          cmake --install build --config Debug --prefix "$RUNNER_TEMP/pedep-prefix"
+          cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/pedep-prefix"
+          cmake --build build-consumer --config Debug
+          ./build-consumer/Debug/pedep_consumer.exe
