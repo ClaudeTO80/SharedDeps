@@ -108,3 +108,9 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/pedepConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/pedepConfigVersion.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/pedep)
+
+# --- Comparison tooling -----------------------------------------------------
+# Dump tool used to diff the parser against independent oracles on real binaries.
+add_executable(pedep_dump tools/pedep_dump.cpp)
+target_link_libraries(pedep_dump PRIVATE pedep::pedep)
+pedep_configure_target(pedep_dump)
