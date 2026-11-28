@@ -122,3 +122,53 @@ jobs:
           cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/pedep-prefix"
           cmake --build build-consumer --config Debug
           ./build-consumer/Debug/pedep_consumer.exe
+
+  gui:
+    name: gui (webui pinned, browser end-to-end)
+    runs-on: ubuntu-24.04
+    env:
+      WEBUI_SHA: 8a55352c2d7b6c0be9a149af417373714a390cb8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools, MinGW (for the fixture) and Playwright
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-mingw-w64-x86-64
+          python3 -m pip install --break-system-packages playwright==1.49.1
+          python3 -m playwright install --with-deps chromium
+
+      - name: Build webui at the pinned commit
+        run: |
+          git init -q "$RUNNER_TEMP/webui"
+          git -C "$RUNNER_TEMP/webui" fetch -q --depth 1 https://github.com/webui-dev/webui "$WEBUI_SHA"
+          git -C "$RUNNER_TEMP/webui" checkout -q FETCH_HEAD
+          cmake -S "$RUNNER_TEMP/webui" -B "$RUNNER_TEMP/webui-build" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release -DWEBUI_BUILD_EXAMPLES=OFF
+          cmake --build "$RUNNER_TEMP/webui-build"
+          cmake --install "$RUNNER_TEMP/webui-build" --prefix "$RUNNER_TEMP/webui-prefix"
+
+      - name: Configure and build pedep with the GUI
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+              -DCMAKE_CXX_COMPILER=g++-13 -DPEDEP_SANITIZE=ON \
+              -DPEDEP_WARNINGS_AS_ERRORS=ON -DPEDEP_BUILD_GUI=ON \
+              -Dwebui_DIR="$RUNNER_TEMP/webui-prefix/share/webui"
+          cmake --build build
+
+      - name: Unit tests of the analysis session
+        run: ./build/app/pedep_app_tests
+
+      - name: Build the fixture (a real Windows PE)
+        run: x86_64-w64-mingw32-gcc -O1 -static app/tests/fixtures/hello.c -o "$RUNNER_TEMP/hello.exe"
+
+      - name: End-to-end test in a browser
+        run: python3 app/tests/e2e/run_e2e.py --gui build/app/pedep_gui --target "$RUNNER_TEMP/hello.exe" --port 18190
+
+      - name: Keep the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-e2e-screenshot
+          path: /tmp/pedep_e2e.png
+          if-no-files-found: ignore
