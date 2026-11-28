@@ -16,6 +16,14 @@ if(PEDEP_BUILD_TESTS)
     target_link_libraries(pedep_app_tests PRIVATE pedep_app_core)
     pedep_configure_target(pedep_app_tests)
     add_test(NAME app_analysis COMMAND pedep_app_tests)
+
+    # Windows-only fixture for the GUI end-to-end test: a real PE built by the
+    # same toolchain as the rest of the project. It is never run.
+    # WIN32 describes the host; CMAKE_SYSTEM_NAME describes the target, which is
+    # what matters for a cross build from Linux.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+        add_executable(pedep_fixture_hello tests/fixtures/hello.cpp)
+    endif()
 endif()
 
 if(PEDEP_BUILD_GUI)
@@ -24,6 +32,12 @@ if(PEDEP_BUILD_GUI)
 
     add_executable(pedep_gui src/main.cpp)
     target_link_libraries(pedep_gui PRIVATE pedep_app_core webui::webui)
+    # The MinGW build of the static webui library calls clock_gettime, which
+    # MinGW provides in winpthreads. The webui export does not declare it, so
+    # the consumer links it explicitly for MinGW. Remove this when upstream fixes it.
+    if(MINGW)
+        target_link_libraries(pedep_gui PRIVATE pthread)
+    endif()
     pedep_configure_target(pedep_gui)
 
     # The frontend is copied next to the executable whenever a file under web/

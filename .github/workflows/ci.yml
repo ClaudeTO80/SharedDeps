@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # webui is built from source at this commit in every job that needs it.
+  WEBUI_SHA: 8a55352c2d7b6c0be9a149af417373714a390cb8
+
 jobs:
   linux:
     name: linux ${{ matrix.name }}
@@ -71,63 +75,78 @@ jobs:
           ./build-consumer/pedep_consumer
 
   mingw:
-    name: mingw cross-build, tests under wine
+    name: mingw cross-build, tests and GUI under wine
     runs-on: ubuntu-24.04
+    env:
+      WINEDEBUG: -all
+      WINEPREFIX: ${{ runner.temp }}/wineprefix
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install MinGW-w64 and Wine
-        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64 wine64 ninja-build
+      - name: Install MinGW-w64, Wine, Ninja and Playwright
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64 wine64 ninja-build
+          python3 -m pip install --break-system-packages playwright==1.49.1
+          python3 -m playwright install --with-deps chromium
 
-      - name: Configure and build
+      - name: Configure and build the library and its tests
         run: |
           cmake -S . -B build -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64-x86_64.cmake \
               -DCMAKE_BUILD_TYPE=Release -DPEDEP_WARNINGS_AS_ERRORS=ON
           cmake --build build
 
-      - name: Run tests under Wine
-        # Wine refuses to run as root on this host image (it aborts), so run as the
-        # unprivileged runner user, which is the default on GitHub-hosted runners.
-        env:
-          WINEDEBUG: -all
-          WINEPREFIX: ${{ runner.temp }}/wineprefix
+      - name: Run library tests under Wine
+        # Wine aborts when run as root, so it runs as the runner user (the default).
         run: |
           cd build
           for t in pedep_parse_tests pedep_resolver_tests; do
             timeout 900 wine ./$t.exe
           done
 
-  windows:
-    name: windows msvc
-    runs-on: windows-2022
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Configure
-        run: cmake -S . -B build -DPEDEP_WARNINGS_AS_ERRORS=ON
-
-      - name: Build
-        run: cmake --build build --config Debug
-
-      - name: Test
-        run: ctest --test-dir build -C Debug --output-on-failure --timeout 300
-
-      - name: Install and consume through find_package
+      - name: Build webui for MinGW at the pinned commit
         run: |
-          cmake --install build --config Debug --prefix "$RUNNER_TEMP/pedep-prefix"
-          cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/pedep-prefix"
-          cmake --build build-consumer --config Debug
-          ./build-consumer/Debug/pedep_consumer.exe
+          git init -q "$RUNNER_TEMP/webui"
+          git -C "$RUNNER_TEMP/webui" fetch -q --depth 1 https://github.com/webui-dev/webui "$WEBUI_SHA"
+          git -C "$RUNNER_TEMP/webui" checkout -q FETCH_HEAD
+          cmake -S "$RUNNER_TEMP/webui" -B "$RUNNER_TEMP/webui-mingw" -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/cmake/toolchains/mingw-w64-x86_64.cmake" \
+              -DCMAKE_BUILD_TYPE=Release -DWEBUI_BUILD_EXAMPLES=OFF
+          cmake --build "$RUNNER_TEMP/webui-mingw"
+          cmake --install "$RUNNER_TEMP/webui-mingw" --prefix "$RUNNER_TEMP/webui-prefix-mingw"
+
+      - name: Build the GUI for MinGW
+        run: |
+          cmake -S . -B build-gui -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64-x86_64.cmake \
+              -DCMAKE_BUILD_TYPE=Release -DPEDEP_WARNINGS_AS_ERRORS=ON \
+              -DPEDEP_BUILD_GUI=ON \
+              -Dwebui_DIR="$RUNNER_TEMP/webui-prefix-mingw/share/webui"
+          cmake --build build-gui
+
+      - name: Run the analysis tests and the browser test against the Windows GUI under Wine
+        run: |
+          cd build-gui
+          timeout 900 wine ./app/pedep_app_tests.exe
+          cd ..
+          win_fixture="Z:$(pwd | tr '/' '\\')\\build-gui\\app\\pedep_fixture_hello.exe"
+          python3 app/tests/e2e/run_e2e.py \
+              --gui "wine ./build-gui/app/pedep_gui.exe" \
+              --target build-gui/app/pedep_fixture_hello.exe \
+              --target-arg "$win_fixture" --port 18220
+
+      - name: Keep the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-e2e-screenshot-mingw
+          path: pedep_e2e.png
+          if-no-files-found: ignore
 
   gui:
-    name: gui (webui pinned, browser end-to-end)
+    name: gui linux (webui pinned, browser end-to-end)
     runs-on: ubuntu-24.04
-    env:
-      WEBUI_SHA: 8a55352c2d7b6c0be9a149af417373714a390cb8
     steps:
       - uses: actions/checkout@v4
 
@@ -160,7 +179,7 @@ jobs:
         run: ./build/app/pedep_app_tests
 
       - name: Build the fixture (a real Windows PE)
-        run: x86_64-w64-mingw32-gcc -O1 -static app/tests/fixtures/hello.c -o "$RUNNER_TEMP/hello.exe"
+        run: x86_64-w64-mingw32-g++ -O1 -static app/tests/fixtures/hello.cpp -o "$RUNNER_TEMP/hello.exe"
 
       - name: End-to-end test in a browser
         run: python3 app/tests/e2e/run_e2e.py --gui build/app/pedep_gui --target "$RUNNER_TEMP/hello.exe" --port 18190
@@ -170,5 +189,63 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gui-e2e-screenshot
-          path: /tmp/pedep_e2e.png
+          path: pedep_e2e.png
+          if-no-files-found: ignore
+
+  windows:
+    name: windows msvc (library, consumer, GUI in Chromium)
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DPEDEP_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build build --config Debug
+
+      - name: Test
+        run: ctest --test-dir build -C Debug --output-on-failure --timeout 300
+
+      - name: Install and consume through find_package
+        run: |
+          cmake --install build --config Debug --prefix "$RUNNER_TEMP/pedep-prefix"
+          cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/pedep-prefix"
+          cmake --build build-consumer --config Debug
+          ./build-consumer/Debug/pedep_consumer.exe
+
+      - name: Build webui with MSVC at the pinned commit
+        run: |
+          git init -q "$RUNNER_TEMP/webui"
+          git -C "$RUNNER_TEMP/webui" fetch -q --depth 1 https://github.com/webui-dev/webui "$WEBUI_SHA"
+          git -C "$RUNNER_TEMP/webui" checkout -q FETCH_HEAD
+          cmake -S "$RUNNER_TEMP/webui" -B "$RUNNER_TEMP/webui-msvc" -DWEBUI_BUILD_EXAMPLES=OFF
+          cmake --build "$RUNNER_TEMP/webui-msvc" --config Release
+          cmake --install "$RUNNER_TEMP/webui-msvc" --config Release --prefix "$RUNNER_TEMP/webui-prefix-msvc"
+
+      - name: Build the GUI with MSVC
+        run: |
+          cmake -S . -B build-gui -DPEDEP_BUILD_GUI=ON \
+              -Dwebui_DIR="$RUNNER_TEMP/webui-prefix-msvc/share/webui" \
+              -DPEDEP_WARNINGS_AS_ERRORS=ON
+          cmake --build build-gui --config Debug
+
+      - name: Analysis unit tests and browser test on Windows
+        run: |
+          ./build-gui/app/Debug/pedep_app_tests.exe
+          python -m pip install playwright==1.49.1
+          python -m playwright install chromium
+          python app/tests/e2e/run_e2e.py \
+              --gui build-gui/app/Debug/pedep_gui.exe \
+              --target build-gui/app/Debug/pedep_fixture_hello.exe --port 18230
+
+      - name: Keep the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-e2e-screenshot-windows
+          path: pedep_e2e.png
           if-no-files-found: ignore

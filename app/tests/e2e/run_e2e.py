@@ -1,7 +1,13 @@
 """End-to-end test of the GUI: starts pedep_gui, drives the page with a real
 browser through the WebUI bridge, analyses a real PE file and checks the tree.
 
-Usage: run_e2e.py --gui path/to/pedep_gui --target path/to/real.pyd [--port N]
+Usage:
+  run_e2e.py --gui path/to/pedep_gui --target path/to/real.pyd [--port N]
+  run_e2e.py --gui "wine ./pedep_gui.exe" --target path/to/x.exe \
+             --target-arg 'Z:\\path\\to\\x.exe'
+
+--gui may contain a wrapper command (for example wine). --target-arg is the
+path as the GUI process should see it, when that differs from --target.
 
 Checks, in order: the page loads, the backend functions are bound, the summary
 matches what the backend reports, the root row shows the file name, expanding
@@ -10,6 +16,7 @@ Exit status 0 on success.
 """
 import argparse
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -28,10 +35,15 @@ def main():
     ap.add_argument("--gui", required=True)
     ap.add_argument("--target", required=True)
     ap.add_argument("--port", type=int, default=18181)
+    ap.add_argument("--screenshot", default=os.path.join(os.getcwd(), "pedep_e2e.png"),
+                    help="where to save the final screenshot")
+    ap.add_argument("--target-arg", default=None,
+                    help="path sent to the GUI, if different from --target")
     args = ap.parse_args()
 
     log = tempfile.NamedTemporaryFile(delete=False, suffix=".log")
-    proc = subprocess.Popen([args.gui, "--no-browser", "--port", str(args.port)],
+    gui_path = args.target_arg or args.target
+    proc = subprocess.Popen([*shlex.split(args.gui), "--no-browser", "--port", str(args.port)],
                             stdout=log, stderr=subprocess.STDOUT)
     try:
         url = None
@@ -53,7 +65,7 @@ def main():
             page.goto(url)
             page.wait_for_function("typeof window.pedep_analyze === 'function'", timeout=15000)
 
-            page.fill("#path", args.target)
+            page.fill("#path", gui_path)
             page.click("button[type=submit]")
             page.wait_for_selector("#tree-section:not([hidden])", timeout=60000)
 
@@ -94,9 +106,8 @@ def main():
                 if "kernel32" not in names[c].lower() and children.nth(c).is_visible():
                     fail(f"non-matching row {names[c]!r} is still visible")
 
-            shot = os.path.join(tempfile.gettempdir(), "pedep_e2e.png")
-            page.screenshot(path=shot, full_page=True)
-            print("screenshot:", shot)
+            page.screenshot(path=args.screenshot, full_page=True)
+            print("screenshot:", args.screenshot)
             browser.close()
         print("e2e: all checks passed")
     finally:
