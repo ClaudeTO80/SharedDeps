@@ -117,3 +117,8 @@ add_subdirectory(app)
 add_executable(pedep_dump tools/pedep_dump.cpp)
 target_link_libraries(pedep_dump PRIVATE pedep::pedep)
 pedep_configure_target(pedep_dump)
+
+# Resolver benchmark driven by tools/bench/run_bench.py.
+add_executable(pedep_bench tools/bench/bench_resolver.cpp)
+target_link_libraries(pedep_bench PRIVATE pedep::pedep)
+pedep_configure_target(pedep_bench)
