@@ -11,6 +11,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(PEDEP_BUILD_TESTS "Build the test suite" ON)
 option(PEDEP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+option(PEDEP_BUILD_GUI "Build the WebUI backend (needs webui installed)" OFF)
 option(PEDEP_SANITIZE "Build with AddressSanitizer and UBSan (GCC/Clang only)" OFF)
 
 include(GNUInstallDirs)
@@ -108,6 +109,8 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/pedepConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/pedepConfigVersion.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/pedep)
+
+add_subdirectory(app)
 
 # --- Comparison tooling -----------------------------------------------------
 # Dump tool used to diff the parser against independent oracles on real binaries.

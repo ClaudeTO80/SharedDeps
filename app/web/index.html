@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pedep</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- Served by WebUI itself; no external resources are loaded. -->
+  <script src="webui.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>pedep</h1>
+    <form id="analyse-form">
+      <label for="path">Executable or DLL</label>
+      <input id="path" name="path" type="text" autocomplete="off" required
+             placeholder="C:\path\to\app.exe">
+      <button type="submit">Analyse</button>
+    </form>
+  </header>
+
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <section id="summary" hidden aria-label="Summary">
+    <dl>
+      <div><dt>Modules</dt><dd id="s-nodes">0</dd></div>
+      <div><dt>Found</dt><dd id="s-found">0</dd></div>
+      <div><dt>Not found</dt><dd id="s-missing">0</dd></div>
+      <div><dt>API Set</dt><dd id="s-apiset">0</dd></div>
+      <div><dt>Arch mismatch</dt><dd id="s-arch">0</dd></div>
+      <div><dt>Load errors</dt><dd id="s-errors">0</dd></div>
+    </dl>
+  </section>
+
+  <section id="tree-section" hidden aria-label="Dependency tree">
+    <label for="filter">Filter by name</label>
+    <input id="filter" type="search" autocomplete="off">
+    <ul id="tree" class="tree"></ul>
+  </section>
+</body>
+</html>
