@@ -56,6 +56,25 @@ std::string arch_name(Arch a) {
     return "other";
 }
 
+/// @return Value of environment variable @p name, or "" when it is unset.
+/// MSVC flags std::getenv as unsafe (C4996, an error under /WX), so the Windows
+/// build uses _dupenv_s.
+std::string env_value(const char* name) {
+#if defined(_WIN32)
+    char* buf = nullptr;
+    std::size_t len = 0;
+    if (_dupenv_s(&buf, &len, name) != 0 || buf == nullptr) {
+        return {};
+    }
+    std::string out(buf);
+    std::free(buf);
+    return out;
+#else
+    const char* v = std::getenv(name);
+    return v ? std::string(v) : std::string();
+#endif
+}
+
 #if defined(_WIN32)
 /// @return Entries of HKLM\...\Session Manager\KnownDLLs, lowercased.
 std::vector<std::string> read_known_dlls() {
@@ -111,7 +130,8 @@ SearchOrder host_search_order(const fs::path& applicationDir) {
     order.systemDir = win_dir(GetSystemDirectoryA);
     order.windowsDir = win_dir(GetWindowsDirectoryA);
     order.knownDlls = read_known_dlls();
-    if (const char* path = std::getenv("PATH")) {
+    {
+        const std::string path = env_value("PATH");
         std::string_view rest(path);
         while (!rest.empty()) {
             const auto semi = rest.find(';');
@@ -128,9 +148,7 @@ SearchOrder host_search_order(const fs::path& applicationDir) {
 #else
     // Non-Windows hosts have no system directories. Callers that analyse fixtures
     // provide them explicitly through the overload of Session::analyze.
-    if (const char* sys = std::getenv("PEDEP_SYSTEM_DIR")) {
-        order.systemDir = sys;
-    }
+    order.systemDir = env_value("PEDEP_SYSTEM_DIR");
 #endif
     return order;
 }
