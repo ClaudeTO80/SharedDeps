@@ -21,7 +21,7 @@ import sys
 
 FIELDS = [
     "file", "mode", "nodes", "edges", "found", "notfound", "apiset",
-    "loads", "bytes", "parse_us_med", "resolve_us_min", "resolve_us_med",
+    "loads", "probes", "bytes", "parse_us_med", "resolve_us_min", "resolve_us_med",
     "maxrss_kb", "reps", "error",
 ]
 

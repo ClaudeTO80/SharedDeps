@@ -64,6 +64,7 @@ Times are per root, median of 7 runs.
 | Found / not found / API Set (median) | 1 / 5 / 3 | 1 / 5 / 6 |
 | Roots that load at least one dependency | 5 of 112 | 55 of 112 |
 | Largest total bytes read per graph | 6.4 MiB | 19.9 MiB |
+| `exists` probes per graph, median / max (corpus) | — | 155 / 803 |
 | Peak RSS per process, median | 3.8 MiB | 4.0 MiB |
 | Peak RSS per process, max | 27.5 MiB | 27.6 MiB |
 
@@ -76,16 +77,24 @@ process baseline.
 1. **Resolution is fast in absolute terms.** Median cost is 23 µs in the
    isolated configuration and 332 µs in the corpus configuration, which reads
    more files and probes more directories.
-2. **The corpus configuration costs about 14 times the isolated one** (median).
-   The likely cause is the filesystem probes (`exists`) for names that are not
-   found, multiplied by the number of directories on the search path, and the
-   additional parses. This was not profiled; the attribution is a hypothesis.
+2. **In the corpus configuration, the cost is dominated by reading and parsing
+   dependencies, not by file probes.** A least-squares fit of resolve time
+   against probes and bytes read, over the 112 roots, gives:
+   - about 1.9 µs per `exists` probe (median 155 probes per root, max 803);
+   - about 254 µs per MiB of dependency bytes read and parsed;
+   - R² = 0.965.
+
+   Roots that load no dependency resolve in a median 151 µs; roots that load at
+   least one resolve in a median 638 µs. An earlier hypothesis, that probes were
+   the main cost, was checked and rejected. The fit is over 112 points on one host,
+   so the coefficients are indicative, not general.
 3. **Peak memory is set by the largest image read, not by the graph.** The
    parser reads each whole file into a `std::vector` (`parse_pe_file` in
    `src/pe_image.cpp`). The largest corpus file is 19.8 MiB (`libscipy_openblas`
    DLL), and the process that reads it peaks at 27.5 MiB. `_umath_linalg.pyd`
    is 108 KiB, but its graph loads that same 19.8 MiB DLL, so its peak is 26 MiB.
-   This is the clearest efficiency item the measurements expose. Reading only the
+   The same whole-file read is also the main time cost (finding 2), so it is the
+   clearest efficiency item the measurements expose. Reading only the
    headers, the section table and the import/export directories would bound the
    memory by the size of those tables rather than by the file size. Not
    implemented yet; to be measured after the change.

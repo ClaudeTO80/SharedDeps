@@ -44,6 +44,7 @@ std::string native(std::string_view path) {
 class CountingSource final : public ImageSource {
 public:
     [[nodiscard]] bool exists(std::string_view path) const override {
+        ++probes_;
         std::error_code ec;
         return fs::is_regular_file(native(path), ec) && !ec;
     }
@@ -62,7 +63,10 @@ public:
     void reset() {
         loads_ = 0;
         bytesRead_ = 0;
+        probes_ = 0;
     }
+
+    [[nodiscard]] std::size_t probes() const { return probes_; }
 
     [[nodiscard]] std::size_t loads() const { return loads_; }
     [[nodiscard]] std::uintmax_t bytesRead() const { return bytesRead_; }
@@ -70,6 +74,7 @@ public:
 private:
     mutable std::size_t loads_ = 0;
     mutable std::uintmax_t bytesRead_ = 0;
+    mutable std::size_t probes_ = 0;
 };
 
 /// @return Median of @p v, which must not be empty. Sorts @p v in place.
@@ -159,6 +164,7 @@ int main(int argc, char** argv) {
     DependencyGraph graph;
     std::size_t loads = 0;
     std::uintmax_t bytes = 0;
+    std::size_t probes = 0;
     for (int r = 0; r < reps; ++r) {
         source.reset();
         const auto t0 = std::chrono::steady_clock::now();
@@ -166,6 +172,7 @@ int main(int argc, char** argv) {
         resolveTimes.push_back(us_since(t0));
         loads = source.loads();
         bytes = source.bytesRead();
+        probes = source.probes();
     }
 
     std::size_t found = 0;
@@ -187,8 +194,8 @@ int main(int argc, char** argv) {
 
     std::printf("RESULT file=%s mode=%s nodes=%zu edges=%zu found=%zu notfound=%zu apiset=%zu "
                 "loads=%zu bytes=%ju parse_us_med=%.1f resolve_us_min=%.1f resolve_us_med=%.1f "
-                "reps=%d rss_kib=%ju\n",
+                "probes=%zu reps=%d rss_kib=%ju\n",
                 rootName.c_str(), mode.c_str(), graph.nodes.size(), edges, found, notFound, apiSet,
-                loads, bytes, parseMed, resolveMin, resolveMed, reps, peak_rss_kib());
+                loads, bytes, parseMed, resolveMin, resolveMed, probes, reps, peak_rss_kib());
     return 0;
 }
