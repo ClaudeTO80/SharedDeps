@@ -57,10 +57,10 @@ std::string arch_name(Arch a) {
 }
 
 /// @return Value of environment variable @p name, or "" when it is unset.
-/// MSVC flags std::getenv as unsafe (C4996, an error under /WX), so the Windows
-/// build uses _dupenv_s.
+/// MSVC flags std::getenv as unsafe (C4996, an error under /WX), so the MSVC
+/// build uses _dupenv_s. MinGW does not provide _dupenv_s, so it uses getenv.
 std::string env_value(const char* name) {
-#if defined(_WIN32)
+#if defined(_MSC_VER)
     char* buf = nullptr;
     std::size_t len = 0;
     if (_dupenv_s(&buf, &len, name) != 0 || buf == nullptr) {
