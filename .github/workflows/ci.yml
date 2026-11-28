@@ -79,7 +79,6 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       WINEDEBUG: -all
-      WINEPREFIX: ${{ runner.temp }}/wineprefix
     steps:
       - uses: actions/checkout@v4
 
@@ -100,6 +99,7 @@ jobs:
       - name: Run library tests under Wine
         # Wine aborts when run as root, so it runs as the runner user (the default).
         run: |
+          export WINEPREFIX="$RUNNER_TEMP/wineprefix"
           cd build
           for t in pedep_parse_tests pedep_resolver_tests; do
             timeout 900 wine ./$t.exe
@@ -127,6 +127,7 @@ jobs:
 
       - name: Run the analysis tests and the browser test against the Windows GUI under Wine
         run: |
+          export WINEPREFIX="$RUNNER_TEMP/wineprefix"
           cd build-gui
           timeout 900 wine ./app/pedep_app_tests.exe
           cd ..
